@@ -2,6 +2,8 @@
 
 MiniMax Code registers as `plugin:minimax-code/minimax-code` through Studio Agent API v1. It provides streaming single chats in **global** mode with native CLI configuration and in **scoped** mode with the model selected in Studio.
 
+Agent management provides **Sign in** and **Usage** with a telemetry-capable Studio host. Native ACP authenticate checks the active provider. Login and usage use the same MiniMax engine and data directory.
+
 ## Setup
 
 1. Load the plugin through Studio’s independent-plugin workflow. In **Agent management**, click **Install** for MiniMax Code. Studio fetches the official `@minimax-ai/code` package and verifies its version and native SQLite binding. The host needs a supported Node.js installation with npm. See the [official CLI installation guide](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/installation.md).

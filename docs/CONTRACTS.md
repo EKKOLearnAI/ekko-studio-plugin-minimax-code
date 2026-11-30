@@ -37,3 +37,7 @@ The three `agent-settings` views use the RPCs defined in the JSON contract. Each
 - `config.yaml` stores the native default model, providers and runtime settings. The editor patches the supported keys and preserves unrelated values and comments. The executable override is stored in Studio plugin state. The login command is generated from the selected executable and data directory.
 
 MiniMax Code reads these user-scope files directly. The plugin continues to pass the current Studio run’s MCP transport definitions through ACP, alongside the MiniMax runtime’s separate native discovery.
+
+## Agent management account and usage
+
+Native ACP authenticate checks the active provider. Login and usage use the same MiniMax engine and data directory. Management checks the activating Studio account and Profile before probing the native engine. The SDK validates the account and quota projections. Credentials and raw CLI diagnostics stay outside the response.

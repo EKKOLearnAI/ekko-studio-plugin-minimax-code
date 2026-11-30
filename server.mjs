@@ -1,3 +1,5 @@
+import { miniMaxQuota } from './account.mjs'
+import { terminalAccount } from './sdk/harness/agent-account.mjs'
 import { createHash } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -427,6 +429,18 @@ export function apply(ctx) {
     id: manifest.id, name: manifest.name, vendor: 'MiniMax', description: manifest.description, agentApiVersion: 1,
     getStatus: run => owns(owner, run.identity) ? manager.status(run.signal) : Promise.resolve({ installed: false, version: '', error: denied }),
     management: {
+      async getAccount(run) {
+        requireOwner(run)
+        const engine = await selectEngine(run.signal)
+        if (!engine) return terminalAccount()
+        const status = await detectModel(run, () => engine)
+        return terminalAccount(engineLoginCommand(engine, childEnvironment().MINIMAX_DATA_DIR), status.status === 'ready')
+      },
+      async getQuota(run) {
+        requireOwner(run)
+        const engine = await selectEngine(run.signal)
+        return engine ? miniMaxQuota(engine) : { windows: [] }
+      },
       installGuideUrl: manifest.documentation,
       settings(run) { requireOwner(run); return { viewId: 'skills' } },
       checkUpdate(run) { requireOwner(run); return manager.checkUpdate(run) },
