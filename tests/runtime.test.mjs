@@ -215,3 +215,15 @@ test('a native questionnaire selects only the matching Studio answer', async t =
     { outcome: 'selected', optionId: 'questionnaire:q:second' }, { outcome: 'cancelled' },
   ])
 })
+
+test('checks ACP authentication and opens native plan usage with the same data directory', async t => {
+  const { run, data } = await setup(t, { login: false })
+  const { definition } = definitionOf(apply)
+  const account = await definition.management.getAccount(run)
+  assert.equal(account.signedIn, false)
+  assert.ok(account.terminalCommand.includes(data))
+  const usage = await definition.management.getQuota(run)
+  assert.ok(usage.terminalCommand.includes(data))
+  assert.equal(usage.terminalHint, '/status')
+  await assert.rejects(definition.management.getQuota({ ...run, identity: { ...run.identity, profile: 'other' } }))
+})

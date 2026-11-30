@@ -1,3 +1,4 @@
+import { terminalCommand } from './sdk/harness/agent-account.mjs'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
@@ -67,13 +68,13 @@ export async function engineVersion(engine, env, signal) {
   return stdout.trim().match(/^v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)$/)?.[1] ?? ''
 }
 
-export function engineLoginCommand(engine, dataDir, platform = process.platform) {
+export function engineTerminalCommand(engine, dataDir, args = [], platform = process.platform) {
   if (!engine) return ''
-  const args = [engine.executable, ...engine.prefix, 'login']
-  if (platform === 'win32') {
-    const quote = value => "'" + value.replaceAll("'", "''") + "'"
-    return `$env:MINIMAX_DATA_DIR = ${quote(dataDir)}; & ${args.map(quote).join(' ')}`
-  }
-  const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'"
-  return `MINIMAX_DATA_DIR=${quote(dataDir)} ${args.map(quote).join(' ')}`
+  const env = { MINIMAX_DATA_DIR: dataDir }
+  if (engine.prefix.length && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
+  return terminalCommand([engine.executable, ...engine.prefix, ...args], env, platform)
+}
+
+export function engineLoginCommand(engine, dataDir, platform = process.platform) {
+  return engineTerminalCommand(engine, dataDir, ['login'], platform)
 }
