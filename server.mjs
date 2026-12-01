@@ -1,3 +1,4 @@
+import { approvalScope } from './sdk/harness/approval.mjs'
 import { miniMaxQuota } from './account.mjs'
 import { terminalAccount } from './sdk/harness/agent-account.mjs'
 import { createHash } from 'node:crypto'
@@ -153,6 +154,7 @@ async function requestPermission(params, run, signal) {
   const tool = params.toolCall
   if (!validId(tool?.toolCallId) || !Array.isArray(params.options) || signal.aborted) return cancelled
   const options = params.options.filter(option => validId(option?.optionId))
+  if (new Set(options.map(option => option.optionId)).size !== options.length) return cancelled
   const allowOptions = options.filter(option => option.kind === 'allow_once')
   const reject = options.find(option => option.kind === 'reject_once')
   try {
@@ -169,13 +171,10 @@ async function requestPermission(params, run, signal) {
     }
     if (allowOptions.length !== 1) return cancelled
     const allow = allowOptions[0]
-    if (tool.kind === 'execute' && tool.name === 'bash') {
-      return options.filter(option => option.optionId === allow.optionId).length === 1 ? selected(allow.optionId) : cancelled
-    }
     const title = scrub(tool.title) || 'MiniMax Code tool request'
     const raw = tool.rawInput
     const detail = scrub(typeof raw === 'string' ? raw : raw?.command ?? raw?.cmd ?? raw?.path ?? raw?.filePath ?? raw?.file_path ?? raw?.url)
-    const approval = await run.interactions.approve({ operationId: tool.toolCallId, title, details: detail || title })
+    const approval = await run.interactions.approve({ ...approvalScope([tool.kind, tool.title, tool.locations], tool.rawInput), operationId: tool.toolCallId, title, details: detail || title })
     if (signal.aborted) return cancelled
     if (approval.outcome === 'approved') return selected(allow.optionId)
     if (approval.outcome === 'denied' && reject) return selected(reject.optionId)

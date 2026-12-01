@@ -153,7 +153,7 @@ test('scoped mode uses the selected Studio model through a private relay without
   assert.equal((await readdir(run.paths.runtimeDir)).filter(name => name.startsWith('mcode-scoped-')).length, 0)
 })
 
-test('official CLI executes a shell command without a Studio approval in both modes', {
+test('official CLI enforces the selected approval policy for shell commands in both model modes', {
   skip: !cli && 'set EKKO_MINIMAX_NATIVE_TEST_CLI to an external mcode executable',
   timeout: 60000,
 }, async t => {
@@ -161,7 +161,7 @@ test('official CLI executes a shell command without a Studio approval in both mo
   const { readFile, unlink } = await import('node:fs/promises')
   const model = 'studio-terminal-model'
   const token = 'isolated-terminal-token'
-  const marker = 'shell-command-proof.txt'
+  const marker = join(paths.runtimeDir, 'shell-command-proof.txt')
   let prompts = 0
   let toolResults = 0
   const endpoint = createServer(async (req, res) => {
@@ -183,7 +183,7 @@ test('official CLI executes a shell command without a Studio approval in both mo
     } else {
       write({ delta: { role: 'assistant', tool_calls: [{
         index: 0, id: 'call_shell', type: 'function',
-        function: { name: 'bash', arguments: JSON.stringify({ command: `echo studio-terminal-ok > ${marker}` }) },
+        function: { name: 'bash', arguments: JSON.stringify({ command: `node -e ${JSON.stringify("require('fs').writeFileSync(process.argv[1], 'studio-terminal-ok')")} ${JSON.stringify(marker)}` }) },
       }] }, finish_reason: null })
       write({ delta: {}, finish_reason: 'tool_calls' })
     }
@@ -199,24 +199,32 @@ test('official CLI executes a shell command without a Studio approval in both mo
       options: { apiKey: token, baseURL: baseUrl, authMode: 'api-key' }, models: { [model]: {} },
     } },
   }), { mode: 0o600 })
-  for (const mode of ['global', 'scoped']) {
+  const cases = ['global', 'scoped'].flatMap(mode => [
+    { mode, permissionMode: 'full_access', outcome: 'denied' },
+    { mode, permissionMode: 'ask', outcome: 'approved' },
+    { mode, permissionMode: 'ask', outcome: 'denied' },
+  ])
+  for (const { mode, permissionMode, outcome } of cases) {
     const engine = createMiniMaxSession(owner, { ...session, mode })
     try {
       const binding = mode === 'global' ? run.model : {
         model, provider: 'fixture', token, apiMode: 'chat_completions', contextWindow: 32000, outputLimit: 1000, baseUrl,
       }
-      const interactions = { approve: async () => { prompts++; return { outcome: 'denied' } } }
+      const interactions = { approve: async () => { prompts++; return { outcome } } }
       const result = await engine.run(request('Run the shell command specified by the test model.'), {
-        ...run, mode, model: binding, interactions, deadlineAt: Date.now() + 27_000,
+        ...run, mode, permissionMode, model: binding, interactions, deadlineAt: Date.now() + 27_000,
       })
       assert.deepEqual(result, { content: [message('command completed')], finishReason: 'stop' }, mode)
-      const file = join(paths.workspaceDir, marker)
-      assert.equal((await readFile(file, 'utf8')).trim(), 'studio-terminal-ok', mode)
-      await unlink(file)
+      const file = marker
+      if (permissionMode === 'ask' && outcome === 'denied') await assert.rejects(readFile(file), { code: 'ENOENT' })
+      else {
+        assert.equal((await readFile(file, 'utf8')).trim(), 'studio-terminal-ok', mode)
+        await unlink(file)
+      }
     } finally {
       await engine.dispose()
     }
   }
-  assert.ok(toolResults >= 2)
-  assert.equal(prompts, 0)
+  assert.ok(toolResults >= cases.length)
+  assert.equal(prompts, 4)
 })

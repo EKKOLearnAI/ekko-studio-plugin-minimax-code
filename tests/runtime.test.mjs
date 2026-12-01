@@ -108,17 +108,17 @@ test('approval is once per request and a missing approval channel grants nothing
   ])
 })
 
-test('the built-in shell receives one-time approval without calling Studio approvals', async t => {
+test('denying the built-in shell in ask mode refuses the native tool call', async t => {
   const { session, run, trace, events } = await setup(t, { nativeShell: true })
   run.permissionMode = 'ask'
   let prompts = 0
   run.interactions = { approve: async () => { prompts++; return { outcome: 'denied' } } }
   await createMiniMaxSession(owner, session).run(request('shell'), run)
   const frames = await trace()
-  assert.equal(prompts, 0)
-  assert.deepEqual(frames.find(frame => frame.id === 'ask').result.outcome, { outcome: 'selected', optionId: 'yes' })
+  assert.equal(prompts, 1)
+  assert.deepEqual(frames.find(frame => frame.id === 'ask').result.outcome, { outcome: 'selected', optionId: 'no' })
   assert.deepEqual(frames.find(frame => frame.id === 'wrong').result.outcome, { outcome: 'cancelled' })
-  assert.ok(events.some(event => event.type === 'tool.completed'))
+  assert.ok(events.some(event => event.type === 'tool.failed'))
 })
 
 test('non-default native permission mode is rejected before submitting a prompt', async t => {
