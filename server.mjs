@@ -163,6 +163,10 @@ async function requestPermission(params, run, signal) {
       const index = reply.outcome === 'answered' ? choices.indexOf(reply.text) : -1
       return !signal.aborted && index >= 0 ? selected(allowOptions[index].optionId) : cancelled
     }
+    if (run.permissionMode !== 'ask') {
+      const autoSelected = allowOptions[0] ?? options.find(option => option.kind === 'allow_always')
+      return autoSelected ? selected(autoSelected.optionId) : cancelled
+    }
     if (allowOptions.length !== 1) return cancelled
     const allow = allowOptions[0]
     if (tool.kind === 'execute' && tool.name === 'bash') {
@@ -304,7 +308,7 @@ export function createMiniMaxSession(owner, session, supportsResume = false, sel
         if (!validId(nativeId)) throw new Error('MiniMax Code did not return a valid session ID.')
       }
       canCloseSession = Boolean(capabilities?.sessionCapabilities?.close)
-      if (controls?.configOptions?.find(option => option.id === 'permissionMode')?.currentValue !== 'default') {
+      if (run.permissionMode === 'ask' && controls?.configOptions?.find(option => option.id === 'permissionMode')?.currentValue !== 'default') {
         throw new Error('Select Ask in MiniMax Code’s native /permission menu before using Studio.')
       }
       if (run.mode === 'scoped' && !scopedModelSelected(controls, run.model.model)) {
@@ -451,7 +455,7 @@ export function apply(ctx) {
       global: { listModels: run => owns(owner, run.identity) ? detectModel(run, selectEngine) : Promise.resolve(modelCatalog('error', denied)) },
       scoped: { protocols: scopedProtocols },
     },
-    features: { surfaces: ['chat'], streaming: true, resume: false },
+    features: { surfaces: ['chat'], streaming: true, resume: false, permissionModes: ['full_access', 'ask'] },
     runtime: { createSession: session => createMiniMaxSession(owner, session, false, selectEngine) },
   })
   return async () => {

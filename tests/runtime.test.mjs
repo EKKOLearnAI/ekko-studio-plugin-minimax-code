@@ -11,7 +11,7 @@ test('registration exposes global and scoped streaming chat and protects native 
   const { definition, release, isDisposed } = definitionOf(apply)
   assert.equal(definition.id, 'minimax-code')
   assert.equal(definition.agentApiVersion, 1)
-  assert.deepEqual(definition.features, { surfaces: ['chat'], streaming: true, resume: false })
+  assert.deepEqual(definition.features, { surfaces: ['chat'], streaming: true, resume: false, permissionModes: ['full_access', 'ask'] })
   assert.deepEqual(Object.keys(definition.modes), ['global', 'scoped'])
   assert.deepEqual(definition.modes.scoped.protocols, ['chat_completions'])
   assert.match(definition.management.installGuideUrl, /^https:\/\//)
@@ -63,6 +63,7 @@ test('resolves workspaces, maps MCP transports and attachments, streams once, an
       : { localPath: join(paths.runtimeDir, 'cat.png'), name: 'cat.png', mediaType: 'image/png', size: 3 },
     read: async id => { assert.equal(id, 'i'); return Buffer.from([1, 2, 3]) },
   }
+  run.permissionMode = 'ask'
   const result = await engine.run(input, run)
   assert.deepEqual(result, { content: [message('hello world')], finishReason: 'stop' })
   assert.deepEqual(events.map(e => e.type), ['reasoning.summary.delta', 'tool.started', 'tool.failed', 'text.delta', 'text.delta'])
@@ -93,17 +94,23 @@ test('resolves workspaces, maps MCP transports and attachments, streams once, an
 test('approval is once per request and a missing approval channel grants nothing', async t => {
   const { session, run, trace } = await setup(t)
   const engine = createMiniMaxSession(owner, session)
+  let fullCalls = 0
+  run.interactions = { approve: async () => { fullCalls += 1; return { outcome: 'denied' } } }
+  await engine.run(request('zero'), run)
+  assert.equal(fullCalls, 0)
+  run.permissionMode = 'ask'
   run.interactions = { approve: async () => ({ outcome: 'approved' }) }
   await engine.run(request('one'), run)
   run.interactions = { approve: async () => { throw new Error('no approval channel') } }
   await engine.run(request('two'), run)
   assert.deepEqual((await trace()).filter(f => f.id === 'ask').map(f => f.result.outcome), [
-    { outcome: 'selected', optionId: 'yes' }, { outcome: 'cancelled' },
+    { outcome: 'selected', optionId: 'yes' }, { outcome: 'selected', optionId: 'yes' }, { outcome: 'cancelled' },
   ])
 })
 
 test('the built-in shell receives one-time approval without calling Studio approvals', async t => {
   const { session, run, trace, events } = await setup(t, { nativeShell: true })
+  run.permissionMode = 'ask'
   let prompts = 0
   run.interactions = { approve: async () => { prompts++; return { outcome: 'denied' } } }
   await createMiniMaxSession(owner, session).run(request('shell'), run)
@@ -116,8 +123,10 @@ test('the built-in shell receives one-time approval without calling Studio appro
 
 test('non-default native permission mode is rejected before submitting a prompt', async t => {
   const { session, run, trace } = await setup(t, { mode: 'bypassPermissions' })
-  await assert.rejects(createMiniMaxSession(owner, session).run(request('blocked'), run), /Select Ask/)
+  await assert.rejects(createMiniMaxSession(owner, session).run(request('blocked'), { ...run, permissionMode: 'ask' }), /Select Ask/)
   assert.equal((await trace()).some(f => f.method === 'session/prompt'), false)
+  await createMiniMaxSession(owner, session).run(request('allowed'), run)
+  assert.equal((await trace()).some(f => f.method === 'session/prompt'), true)
 })
 
 test('invalid image input fails before opening a native session', async t => {
