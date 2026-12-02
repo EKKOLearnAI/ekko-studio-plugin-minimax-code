@@ -1,3 +1,4 @@
+import { approvalScope } from './sdk/harness/approval.mjs'
 import { miniMaxQuota } from './account.mjs'
 import { terminalAccount } from './sdk/harness/agent-account.mjs'
 import { createHash } from 'node:crypto'
@@ -153,6 +154,7 @@ async function requestPermission(params, run, signal) {
   const tool = params.toolCall
   if (!validId(tool?.toolCallId) || !Array.isArray(params.options) || signal.aborted) return cancelled
   const options = params.options.filter(option => validId(option?.optionId))
+  if (new Set(options.map(option => option.optionId)).size !== options.length) return cancelled
   const allowOptions = options.filter(option => option.kind === 'allow_once')
   const reject = options.find(option => option.kind === 'reject_once')
   try {
@@ -163,15 +165,16 @@ async function requestPermission(params, run, signal) {
       const index = reply.outcome === 'answered' ? choices.indexOf(reply.text) : -1
       return !signal.aborted && index >= 0 ? selected(allowOptions[index].optionId) : cancelled
     }
+    if (run.permissionMode !== 'ask') {
+      const autoSelected = allowOptions[0] ?? options.find(option => option.kind === 'allow_always')
+      return autoSelected ? selected(autoSelected.optionId) : cancelled
+    }
     if (allowOptions.length !== 1) return cancelled
     const allow = allowOptions[0]
-    if (tool.kind === 'execute' && tool.name === 'bash') {
-      return options.filter(option => option.optionId === allow.optionId).length === 1 ? selected(allow.optionId) : cancelled
-    }
     const title = scrub(tool.title) || 'MiniMax Code tool request'
     const raw = tool.rawInput
     const detail = scrub(typeof raw === 'string' ? raw : raw?.command ?? raw?.cmd ?? raw?.path ?? raw?.filePath ?? raw?.file_path ?? raw?.url)
-    const approval = await run.interactions.approve({ operationId: tool.toolCallId, title, details: detail || title })
+    const approval = await run.interactions.approve({ ...approvalScope([tool.kind, tool.title, tool.locations], tool.rawInput), operationId: tool.toolCallId, title, details: detail || title })
     if (signal.aborted) return cancelled
     if (approval.outcome === 'approved') return selected(allow.optionId)
     if (approval.outcome === 'denied' && reject) return selected(reject.optionId)
@@ -304,7 +307,7 @@ export function createMiniMaxSession(owner, session, supportsResume = false, sel
         if (!validId(nativeId)) throw new Error('MiniMax Code did not return a valid session ID.')
       }
       canCloseSession = Boolean(capabilities?.sessionCapabilities?.close)
-      if (controls?.configOptions?.find(option => option.id === 'permissionMode')?.currentValue !== 'default') {
+      if (run.permissionMode === 'ask' && controls?.configOptions?.find(option => option.id === 'permissionMode')?.currentValue !== 'default') {
         throw new Error('Select Ask in MiniMax Code’s native /permission menu before using Studio.')
       }
       if (run.mode === 'scoped' && !scopedModelSelected(controls, run.model.model)) {
@@ -451,7 +454,7 @@ export function apply(ctx) {
       global: { listModels: run => owns(owner, run.identity) ? detectModel(run, selectEngine) : Promise.resolve(modelCatalog('error', denied)) },
       scoped: { protocols: scopedProtocols },
     },
-    features: { surfaces: ['chat'], streaming: true, resume: false },
+    features: { surfaces: ['chat'], streaming: true, resume: false, permissionModes: ['full_access', 'ask'] },
     runtime: { createSession: session => createMiniMaxSession(owner, session, false, selectEngine) },
   })
   return async () => {
